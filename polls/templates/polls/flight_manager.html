@@ -1,0 +1,358 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Flight Manager</title>
+    <style>
+        :root {
+            --bg: #f3efe7;
+            --panel: #fffdf9;
+            --ink: #1f1914;
+            --muted: #6c6359;
+            --accent: #115e59;
+            --accent-soft: #d8eee8;
+            --border: #d8cfc4;
+            --error: #a33232;
+        }
+
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            margin: 0;
+            background:
+                radial-gradient(circle at top right, #fff3d8 0, transparent 24%),
+                linear-gradient(180deg, #efe6da 0%, var(--bg) 100%);
+            color: var(--ink);
+            font-family: Georgia, "Times New Roman", serif;
+        }
+
+        .page {
+            max-width: 1320px;
+            margin: 0 auto;
+            padding: 28px 20px 48px;
+        }
+
+        .hero, .panel {
+            background: var(--panel);
+            border: 1px solid var(--border);
+            border-radius: 18px;
+            box-shadow: 0 12px 28px rgba(69, 53, 35, 0.07);
+        }
+
+        .hero {
+            padding: 24px;
+            margin-bottom: 20px;
+        }
+
+        .hero p, .hint {
+            color: var(--muted);
+        }
+
+        .layout {
+            display: grid;
+            grid-template-columns: 340px 1fr;
+            gap: 20px;
+        }
+
+        .stack {
+            display: grid;
+            gap: 18px;
+        }
+
+        .panel {
+            padding: 18px;
+        }
+
+        label {
+            display: block;
+            font-weight: 700;
+            margin-bottom: 6px;
+        }
+
+        input, button, select {
+            width: 100%;
+            font: inherit;
+        }
+
+        input, select {
+            padding: 11px 12px;
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            margin-bottom: 12px;
+            background: white;
+        }
+
+        button {
+            padding: 12px 14px;
+            border-radius: 999px;
+            border: 0;
+            background: var(--accent);
+            color: white;
+            font-weight: 700;
+            cursor: pointer;
+        }
+
+        .secondary {
+            background: #f3ece2;
+            color: var(--ink);
+            border: 1px solid var(--border);
+        }
+
+        .notice, .error {
+            padding: 12px 14px;
+            border-radius: 12px;
+            margin-bottom: 14px;
+        }
+
+        .notice {
+            background: var(--accent-soft);
+            color: var(--accent);
+        }
+
+        .error {
+            background: #fde9e9;
+            color: var(--error);
+        }
+
+        .search-row {
+            display: grid;
+            grid-template-columns: 220px 1fr 150px 180px;
+            gap: 12px;
+            margin-bottom: 18px;
+        }
+
+        .action-row {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 12px;
+        }
+
+        .stats-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+            gap: 12px;
+            margin: 16px 0;
+        }
+
+        .stat-card {
+            padding: 14px;
+            border: 1px solid var(--border);
+            border-radius: 14px;
+            background: #faf5ed;
+        }
+
+        .stat-card strong {
+            display: block;
+            font-size: 1.1rem;
+            margin-top: 4px;
+        }
+
+        .pager {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 12px;
+            margin-top: 16px;
+        }
+
+        .pager a {
+            display: inline-block;
+            padding: 10px 14px;
+            border-radius: 999px;
+            border: 1px solid var(--border);
+            color: var(--ink);
+            text-decoration: none;
+            background: #f3ece2;
+        }
+
+        .notes {
+            margin: 0;
+            padding-left: 18px;
+            color: var(--muted);
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 0.95rem;
+        }
+
+        th, td {
+            text-align: left;
+            padding: 10px 8px;
+            border-bottom: 1px solid var(--border);
+            vertical-align: top;
+        }
+
+        code {
+            font-family: Consolas, "Courier New", monospace;
+        }
+
+        @media (max-width: 980px) {
+            .layout {
+                grid-template-columns: 1fr;
+            }
+
+            .search-row {
+                grid-template-columns: 1fr;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="page">
+        <section class="hero">
+            <h1>Flight Manager</h1>
+            <p>View and maintain flight records with controlled forms for adding, updating, deleting, and searching the managed flight tables.</p>
+        </section>
+
+        <div class="layout">
+            <aside class="stack">
+                <section class="panel">
+                    <h2>Add or Update Flight</h2>
+                    <p class="hint">Use the same flight fields, then choose whether to add a new record or update the matching Flight ID.</p>
+                    <form method="post">
+                        {% csrf_token %}
+                        <input type="hidden" name="search" value="{{ search_term }}">
+                        <input type="hidden" name="table" value="{{ selected_table }}">
+                        <input type="hidden" name="page_size" value="{{ page_size }}">
+                        <input type="hidden" name="page" value="{{ current_page }}">
+                        <label for="add_flight_id">Flight ID</label>
+                        <input id="add_flight_id" name="flight_id" value="{{ flight_form.flight_id }}">
+                        <label for="add_date">Date</label>
+                        <input id="add_date" name="date" value="{{ flight_form.date }}" placeholder="2025-06-15">
+                        <label for="add_location">Location</label>
+                        <input id="add_location" name="location" value="{{ flight_form.location }}">
+                        <label for="add_camera">Camera</label>
+                        <input id="add_camera" name="camera" value="{{ flight_form.camera }}">
+                        <label for="add_project">Project</label>
+                        <input id="add_project" name="project" value="{{ flight_form.project }}">
+                        <label for="add_output_id">Output ID</label>
+                        <input id="add_output_id" name="output_id" value="{{ flight_form.output_id }}">
+                        <label for="add_geo_id">Geo ID</label>
+                        <input id="add_geo_id" name="geo_id" value="{{ flight_form.geo_id }}">
+                        <label for="add_measurement_id">Measurement ID</label>
+                        <input id="add_measurement_id" name="measurement_id" value="{{ flight_form.measurement_id }}">
+                        <label for="add_shape_id">Shape ID</label>
+                        <input id="add_shape_id" name="shape_id" value="{{ flight_form.shape_id }}">
+                        <label for="add_raw_id">Raw ID</label>
+                        <input id="add_raw_id" name="raw_id" value="{{ flight_form.raw_id }}">
+                        <div class="action-row">
+                            <button type="submit" name="action" value="add_flight">Add flight</button>
+                            <button type="submit" name="action" value="update_flight" class="secondary">Update flight</button>
+                        </div>
+                    </form>
+                </section>
+
+                <section class="panel">
+                    <h2>Delete Flight</h2>
+                    <p class="hint">Backend hook: <code>_delete_flight_record()</code> in <code>polls/views.py</code>.</p>
+                    <form method="post">
+                        {% csrf_token %}
+                        <input type="hidden" name="action" value="delete_flight">
+                        <input type="hidden" name="search" value="{{ search_term }}">
+                        <input type="hidden" name="table" value="{{ selected_table }}">
+                        <input type="hidden" name="page_size" value="{{ page_size }}">
+                        <input type="hidden" name="page" value="{{ current_page }}">
+                        <label for="delete_flight_id">Flight ID</label>
+                        <input id="delete_flight_id" name="delete_flight_id" value="{{ delete_flight_id }}">
+                        <button type="submit" class="secondary">Submit delete request</button>
+                    </form>
+                </section>
+            </aside>
+
+            <main class="stack">
+                <section class="panel">
+                    {% if message %}
+                        <div class="notice">{{ message }}</div>
+                    {% endif %}
+                    {% if error %}
+                        <div class="error">{{ error }}</div>
+                    {% endif %}
+
+                    <h2>Browse Tables</h2>
+                    <p class="hint">Choose a table, search across all matching rows, then page through the results below. Use <code>start..end</code> for ranges like <code>10..20</code> or <code>2024-01-01..2024-12-31</code>.</p>
+                    <form method="get" class="search-row">
+                        <select name="table">
+                            {% for table_name in viewable_tables %}
+                                <option value="{{ table_name }}"{% if table_name == selected_table %} selected{% endif %}>{{ table_name }}</option>
+                            {% endfor %}
+                        </select>
+                        <input name="search" value="{{ search_term }}" placeholder="Search text or range like 10..20">
+                        <select name="page_size">
+                            {% for option in page_size_options %}
+                                <option value="{{ option }}"{% if option == page_size %} selected{% endif %}>{{ option }} / page</option>
+                            {% endfor %}
+                        </select>
+                        <button type="submit">Search</button>
+                    </form>
+
+                    <h2>{{ selected_table }}</h2>
+                    <p class="hint">Stats are calculated over every row matching the current search, not just the rows shown on this page.</p>
+                    <div class="stats-grid">
+                        <div class="stat-card">
+                            Matches
+                            <strong>{{ table_stats.total_matches }}</strong>
+                        </div>
+                        <div class="stat-card">
+                            Showing
+                            <strong>{{ table_stats.start_row }}-{{ table_stats.end_row }}</strong>
+                        </div>
+                        <div class="stat-card">
+                            Page
+                            <strong>{{ table_stats.current_page }} / {{ table_stats.total_pages }}</strong>
+                        </div>
+                        <div class="stat-card">
+                            Columns
+                            <strong>{{ table_columns|length }}</strong>
+                        </div>
+                    </div>
+                    {% if table_stats.numeric_stats %}
+                        <p class="hint">
+                            {% for stat in table_stats.numeric_stats %}
+                                {{ stat.column }} min {{ stat.min }}, max {{ stat.max }}, avg {{ stat.avg }}{% if not forloop.last %} | {% endif %}
+                            {% endfor %}
+                        </p>
+                    {% endif %}
+                    <table>
+                        <thead>
+                            <tr>
+                                {% for column in table_columns %}
+                                    <th>{{ column }}</th>
+                                {% endfor %}
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for row in table_rows %}
+                                <tr>
+                                    {% for value in row %}
+                                        <td>{{ value }}</td>
+                                    {% endfor %}
+                                </tr>
+                            {% empty %}
+                                <tr>
+                                    <td colspan="{{ table_columns|length|default:1 }}">No rows matched the current search.</td>
+                                </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                    <div class="pager">
+                        <div>Showing {{ table_stats.start_row }} to {{ table_stats.end_row }} of {{ table_stats.total_matches }}</div>
+                        <div>
+                            {% if table_stats.current_page > 1 %}
+                                <a href="?table={{ selected_table }}&search={{ search_term|urlencode }}&page_size={{ page_size }}&page={{ previous_page }}">Previous</a>
+                            {% endif %}
+                            {% if table_stats.current_page < table_stats.total_pages %}
+                                <a href="?table={{ selected_table }}&search={{ search_term|urlencode }}&page_size={{ page_size }}&page={{ next_page }}">Next</a>
+                            {% endif %}
+                        </div>
+                    </div>
+                </section>
+            </main>
+        </div>
+    </div>
+</body>
+</html>
