@@ -1,3 +1,4 @@
+import logging
 from datetime import date
 from random import Random
 from time import perf_counter
@@ -5,6 +6,8 @@ from time import perf_counter
 from django.db import DatabaseError, connection, transaction
 from django.shortcuts import render
 
+
+logger = logging.getLogger(__name__)
 
 FLIGHT_LOCATIONS = ["Remington", "ACRE", "TPAC", "Pinney", "Waterman"]
 FLIGHT_CAMERAS = ["sonya7r3", "hasblad1d20c", "micasenserededgep", "djixt2", "flirc5"]
@@ -64,6 +67,26 @@ FLIGHT_UI_PLACEHOLDER_ROWS = [
     },
 ]
 
+FLIGHT_INTEGER_FIELDS = {
+    "flight_id",
+    "output_id",
+    "geo_id",
+    "measurement_id",
+    "shape_id",
+    "raw_id",
+}
+FLIGHT_FIELD_LABELS = {
+    "flight_id": "Flight ID",
+    "date": "Date",
+    "location": "Location",
+    "camera": "Camera",
+    "project": "Project",
+    "output_id": "Output ID",
+    "geo_id": "Geo ID",
+    "measurement_id": "Measurement ID",
+    "shape_id": "Shape ID",
+    "raw_id": "Raw ID",
+}
 
 
 def _flight_form_defaults():
@@ -79,6 +102,34 @@ def _flight_form_defaults():
         "shape_id": "",
         "raw_id": "",
     }
+
+
+def _flight_form_from_post(post_data):
+    return {
+        key: post_data.get(key, "").strip()
+        for key in _flight_form_defaults()
+    }
+
+
+def _validate_flight_form(form_data):
+    errors = []
+    for field_name, label in FLIGHT_FIELD_LABELS.items():
+        if not form_data.get(field_name):
+            errors.append(f"{label} is required.")
+
+    if form_data.get("date") and not _is_iso_date(form_data["date"]):
+        errors.append("Date must use YYYY-MM-DD format.")
+
+    for field_name in FLIGHT_INTEGER_FIELDS:
+        raw_value = form_data.get(field_name)
+        if raw_value and not raw_value.isdigit():
+            errors.append(f"{FLIGHT_FIELD_LABELS[field_name]} must be a whole number.")
+
+    return errors
+
+
+def _format_form_errors(errors):
+    return " ".join(errors)
 
 
 def _get_viewable_tables():
@@ -266,10 +317,7 @@ def _fetch_table_rows_for_ui(table_name, search_term="", page_size=UI_TABLE_ROW_
             },
         }
 
-
-
 def _add_flight_record(form_data):
-    
     with transaction.atomic():
         with connection.cursor() as cursor:
             cursor.execute(
@@ -330,6 +378,7 @@ def _update_flight_record(form_data):
                 return f"Flight {form_data['flight_id']} was not found."
             return f"Flight {form_data['flight_id']} updated successfully."
 
+
 def _delete_flight_record(flight_id):
     with transaction.atomic():
         with connection.cursor() as cursor:
@@ -341,7 +390,6 @@ def _delete_flight_record(flight_id):
 
 def flight_manager(request):
     dataset_status = _ensure_demo_dataset()
-
     search_term = request.GET.get("search", "").strip()
     selected_table = request.GET.get("table", "Flights").strip()
     page_size = _coerce_page_size(request.GET.get("page_size", UI_TABLE_ROW_LIMIT))
@@ -363,20 +411,31 @@ def flight_manager(request):
             selected_table = "Flights"
 
         if action in {"add_flight", "update_flight"}:
-            flight_form = {
-                key: request.POST.get(key, "").strip()
-                for key in _flight_form_defaults()
-            }
-            if action == "add_flight":
-                message = _add_flight_record(flight_form)
+            flight_form = _flight_form_from_post(request.POST)
+            form_errors = _validate_flight_form(flight_form)
+            if form_errors:
+                error = _format_form_errors(form_errors)
             else:
-                message = _update_flight_record(flight_form)
+                try:
+                    if action == "add_flight":
+                        message = _add_flight_record(flight_form)
+                    else:
+                        message = _update_flight_record(flight_form)
+                except DatabaseError:
+                    logger.exception("Flight write failed.")
+                    error = "Flight could not be saved. Check the field values and try again."
         elif action == "delete_flight":
             delete_flight_id = request.POST.get("delete_flight_id", "").strip()
             if not delete_flight_id:
                 error = "Enter a Flight ID to delete."
+            elif not delete_flight_id.isdigit():
+                error = "Flight ID must be a whole number."
             else:
-                message = _delete_flight_record(delete_flight_id)
+                try:
+                    message = _delete_flight_record(delete_flight_id)
+                except DatabaseError:
+                    logger.exception("Flight delete failed.")
+                    error = "Flight could not be deleted. Check the Flight ID and try again."
 
         search_term = request.POST.get("search", search_term).strip()
     elif dataset_status["seeded"]:
@@ -520,12 +579,9 @@ def _flight_schema_statements():
         )
         """,
         "CREATE INDEX IF NOT EXISTS idx_flights_OID ON Flights(Output_Id);",
-        "CREATE INDEX IF NOT EXISTS idx_flights_Geo ON Flights(Geo_ID);",
-        "CREATE INDEX IF NOT EXISTS idx_flights_Measure ON Flights(Measurement_ID);",
-        "CREATE INDEX IF NOT EXISTS idx_flights_Shape ON Flights(Shape_id);",
-        "CREATE INDEX IF NOT EXISTS idx_flights_Raw ON Flights(Raw_id);",
-
+        "CREATE INDEX IF NOT EXISTS idx_flights_location ON Flights(Location);",
     ]
+
 
 def _random_flight_date(index):
     rng = Random(20260331 + index)
@@ -534,12 +590,14 @@ def _random_flight_date(index):
     day = rng.randint(1, 28)
     return date(year, month, day).isoformat()
 
+
 def _flight_slug(location, project, flight_id):
     return f"{location.lower()}_{project.lower()}_{flight_id:03d}"
 
+
 def _ensure_demo_dataset():
     started_at = perf_counter()
-    print("[flight_manager] Checking demo dataset...")
+    logger.info("Checking demo dataset.")
     _ensure_flight_schema()
 
     try:
@@ -550,12 +608,10 @@ def _ensure_demo_dataset():
         row_count = 0
 
     if row_count == 0:
-        print("[flight_manager] Flights table is empty. Seeding demo dataset now...")
+        logger.info("Flights table is empty. Seeding demo dataset.")
         seeded_rows = _seed_flight_schema()
         elapsed = perf_counter() - started_at
-        print(
-            f"[flight_manager] Demo dataset ready. Seeded {seeded_rows} flights in {elapsed:.2f}s."
-        )
+        logger.info("Demo dataset ready. Seeded %s flights in %.2fs.", seeded_rows, elapsed)
         return {
             "seeded": True,
             "row_count": seeded_rows,
@@ -563,8 +619,10 @@ def _ensure_demo_dataset():
         }
 
     elapsed = perf_counter() - started_at
-    print(
-        f"[flight_manager] Demo dataset already present with {row_count} flights. Checked in {elapsed:.2f}s."
+    logger.info(
+        "Demo dataset already present with %s flights. Checked in %.2fs.",
+        row_count,
+        elapsed,
     )
     return {
         "seeded": False,
@@ -572,198 +630,200 @@ def _ensure_demo_dataset():
         "elapsed_seconds": elapsed,
     }
 
+
 def _seed_flight_schema():
     rng = Random(20260331)
 
     _ensure_flight_schema()
 
-    with connection.cursor() as cursor:
-        for table_name in MANAGED_TABLES:
-            cursor.execute(f"DELETE FROM {table_name}")
+    with transaction.atomic():
+        with connection.cursor() as cursor:
+            for table_name in MANAGED_TABLES:
+                cursor.execute(f"DELETE FROM {connection.ops.quote_name(table_name)}")
 
-        output_rows = []
-        geotiff_rows = []
-        thermal_rows = []
-        rgb_rows = []
-        veg_rows = []
-        shapefile_rows = []
-        raw_rows = []
-        measurement_rows = []
-        flight_rows = []
+            output_rows = []
+            geotiff_rows = []
+            thermal_rows = []
+            rgb_rows = []
+            veg_rows = []
+            shapefile_rows = []
+            raw_rows = []
+            measurement_rows = []
+            flight_rows = []
 
-        for flight_id in range(1, DEMO_FLIGHT_COUNT + 1):
-            location = rng.choice(FLIGHT_LOCATIONS)
-            camera = rng.choice(FLIGHT_CAMERAS)
-            project = rng.choice(FLIGHT_PROJECTS)
-            flight_date = _random_flight_date(flight_id)
-            slug = _flight_slug(location, project, flight_id)
-            row_value = rng.randint(1, 64)
-            range_value = rng.randint(1, 32)
-            operator = rng.choice(FLIGHT_OPERATORS)
-            variant = rng.choice(FLIGHT_VARIANTS)
-            capture_height = rng.randint(20, 120)
-            overlap = rng.randint(65, 92)
-            thermal_suffix = rng.choice(["canopy", "stress", "reference", "soil"])
-            rgb_suffix = rng.choice(["overview", "subplot", "stitched", "ortho"])
-            veg_suffix = rng.choice(["ndvi", "gli", "mask", "binary"])
-            asset_prefix = f"{slug}_{operator.lower()}_{variant}"
+            for flight_id in range(1, DEMO_FLIGHT_COUNT + 1):
+                location = rng.choice(FLIGHT_LOCATIONS)
+                camera = rng.choice(FLIGHT_CAMERAS)
+                project = rng.choice(FLIGHT_PROJECTS)
+                flight_date = _random_flight_date(flight_id)
+                slug = _flight_slug(location, project, flight_id)
+                row_value = rng.randint(1, 64)
+                range_value = rng.randint(1, 32)
+                operator = rng.choice(FLIGHT_OPERATORS)
+                variant = rng.choice(FLIGHT_VARIANTS)
+                capture_height = rng.randint(20, 120)
+                overlap = rng.randint(65, 92)
+                thermal_suffix = rng.choice(["canopy", "stress", "reference", "soil"])
+                rgb_suffix = rng.choice(["overview", "subplot", "stitched", "ortho"])
+                veg_suffix = rng.choice(["ndvi", "gli", "mask", "binary"])
+                asset_prefix = f"{slug}_{operator.lower()}_{variant}"
 
-            output_id = flight_id
-            geo_id = flight_id
-            measurement_id = flight_id
-            shape_id = flight_id
-            raw_id = flight_id
-            thermal_id = flight_id
-            plot_id = flight_id
-            veg_id = flight_id
+                output_id = flight_id
+                geo_id = flight_id
+                measurement_id = flight_id
+                shape_id = flight_id
+                raw_id = flight_id
+                thermal_id = flight_id
+                plot_id = flight_id
+                veg_id = flight_id
 
-            output_rows.append(
-                (
-                    output_id,
-                    f"outputs/{project.lower()}/{asset_prefix}/bundle_{capture_height}m.zip",
-                    f"outputs/{project.lower()}/{asset_prefix}/clip_mosaics_{variant}.tif",
-                    f"outputs/{project.lower()}/{asset_prefix}/colormap_gli_{overlap}.png",
-                    f"outputs/{project.lower()}/{asset_prefix}/colormap_veg_{overlap}.png",
-                    f"outputs/{project.lower()}/{asset_prefix}/fix_bl_{row_value}.tif",
-                    f"outputs/{project.lower()}/{asset_prefix}/fix_br_{row_value}.tif",
-                    f"outputs/{project.lower()}/{asset_prefix}/fix_tl_{range_value}.tif",
-                    f"outputs/{project.lower()}/{asset_prefix}/fix_tr_{range_value}.tif",
-                    f"outputs/{project.lower()}/{asset_prefix}/plot_summary_{flight_date}.xlsx",
-                    f"outputs/{project.lower()}/{asset_prefix}/plot_data_{flight_id:04d}.csv",
-                    f"outputs/{project.lower()}/{asset_prefix}/plot_layout_{variant}.pdf",
-                    f"outputs/{project.lower()}/{asset_prefix}/reference_clip_mosaics_{camera}.tif",
-                    f"outputs/{project.lower()}/{asset_prefix}/reference_measurement_zone_{row_value}_{range_value}.tif",
-                    f"outputs/{project.lower()}/{asset_prefix}/reference_vegetation_cover_{veg_suffix}.tif",
-                    f"outputs/{project.lower()}/{asset_prefix}/report_{operator.lower()}.pdf",
-                    f"outputs/{project.lower()}/{asset_prefix}/plot_layout_{flight_id:04d}.geojson",
+                output_rows.append(
+                    (
+                        output_id,
+                        f"outputs/{project.lower()}/{asset_prefix}/bundle_{capture_height}m.zip",
+                        f"outputs/{project.lower()}/{asset_prefix}/clip_mosaics_{variant}.tif",
+                        f"outputs/{project.lower()}/{asset_prefix}/colormap_gli_{overlap}.png",
+                        f"outputs/{project.lower()}/{asset_prefix}/colormap_veg_{overlap}.png",
+                        f"outputs/{project.lower()}/{asset_prefix}/fix_bl_{row_value}.tif",
+                        f"outputs/{project.lower()}/{asset_prefix}/fix_br_{row_value}.tif",
+                        f"outputs/{project.lower()}/{asset_prefix}/fix_tl_{range_value}.tif",
+                        f"outputs/{project.lower()}/{asset_prefix}/fix_tr_{range_value}.tif",
+                        f"outputs/{project.lower()}/{asset_prefix}/plot_summary_{flight_date}.xlsx",
+                        f"outputs/{project.lower()}/{asset_prefix}/plot_data_{flight_id:04d}.csv",
+                        f"outputs/{project.lower()}/{asset_prefix}/plot_layout_{variant}.pdf",
+                        f"outputs/{project.lower()}/{asset_prefix}/reference_clip_mosaics_{camera}.tif",
+                        f"outputs/{project.lower()}/{asset_prefix}/reference_measurement_zone_{row_value}_{range_value}.tif",
+                        f"outputs/{project.lower()}/{asset_prefix}/reference_vegetation_cover_{veg_suffix}.tif",
+                        f"outputs/{project.lower()}/{asset_prefix}/report_{operator.lower()}.pdf",
+                        f"outputs/{project.lower()}/{asset_prefix}/plot_layout_{flight_id:04d}.geojson",
+                    )
                 )
-            )
-            geotiff_rows.append(
-                (
-                    geo_id,
-                    f"geotiffs/{location.lower()}/{asset_prefix}/low_res_enhanced_orthomosaic_{variant}.tfw",
-                    f"geotiffs/{location.lower()}/{asset_prefix}/acre_low_res_enhanced_orthomosaic_{flight_id:04d}.tif",
-                    f"geotiffs/{location.lower()}/{asset_prefix}/low_res_orthomosaic_{variant}.tfw",
-                    f"geotiffs/{location.lower()}/{asset_prefix}/low_res_orthomosaic_{flight_id:04d}.tif",
+                geotiff_rows.append(
+                    (
+                        geo_id,
+                        f"geotiffs/{location.lower()}/{asset_prefix}/low_res_enhanced_orthomosaic_{variant}.tfw",
+                        f"geotiffs/{location.lower()}/{asset_prefix}/acre_low_res_enhanced_orthomosaic_{flight_id:04d}.tif",
+                        f"geotiffs/{location.lower()}/{asset_prefix}/low_res_orthomosaic_{variant}.tfw",
+                        f"geotiffs/{location.lower()}/{asset_prefix}/low_res_orthomosaic_{flight_id:04d}.tif",
+                    )
                 )
-            )
-            thermal_rows.append(
-                (
-                    thermal_id,
-                    row_value,
-                    range_value,
-                    f"thermal/{project.lower()}/{asset_prefix}/{thermal_suffix}_clip_{row_value}_{range_value}.tif",
+                thermal_rows.append(
+                    (
+                        thermal_id,
+                        row_value,
+                        range_value,
+                        f"thermal/{project.lower()}/{asset_prefix}/{thermal_suffix}_clip_{row_value}_{range_value}.tif",
+                    )
                 )
-            )
-            rgb_rows.append(
-                (
-                    plot_id,
-                    row_value,
-                    range_value,
-                    f"rgb/{location.lower()}/{asset_prefix}/{rgb_suffix}_clip_{row_value}_{range_value}.png",
+                rgb_rows.append(
+                    (
+                        plot_id,
+                        row_value,
+                        range_value,
+                        f"rgb/{location.lower()}/{asset_prefix}/{rgb_suffix}_clip_{row_value}_{range_value}.png",
+                    )
                 )
-            )
-            veg_rows.append(
-                (
-                    veg_id,
-                    row_value,
-                    range_value,
-                    f"vegbw/{location.lower()}/{asset_prefix}/{veg_suffix}_clip_{row_value}_{range_value}.png",
+                veg_rows.append(
+                    (
+                        veg_id,
+                        row_value,
+                        range_value,
+                        f"vegbw/{location.lower()}/{asset_prefix}/{veg_suffix}_clip_{row_value}_{range_value}.png",
+                    )
                 )
-            )
-            shapefile_rows.append(
-                (
-                    shape_id,
-                    f"shape/{location.lower()}/{asset_prefix}/plot_grid_{variant}.shp",
-                    f"shape/{location.lower()}/{asset_prefix}/outline_{flight_id:04d}.dbf",
-                    f"shape/{location.lower()}/{asset_prefix}/outline_{flight_id:04d}.prj",
-                    f"shape/{location.lower()}/{asset_prefix}/outline_{flight_id:04d}.shp",
-                    f"shape/{location.lower()}/{asset_prefix}/outline_{flight_id:04d}.shx",
-                    f"shape/{location.lower()}/{asset_prefix}/polygons_{variant}.prj",
-                    f"shape/{location.lower()}/{asset_prefix}/polygons_{variant}.shp",
-                    f"shape/{location.lower()}/{asset_prefix}/polygons_{variant}.shx",
+                shapefile_rows.append(
+                    (
+                        shape_id,
+                        f"shape/{location.lower()}/{asset_prefix}/plot_grid_{variant}.shp",
+                        f"shape/{location.lower()}/{asset_prefix}/outline_{flight_id:04d}.dbf",
+                        f"shape/{location.lower()}/{asset_prefix}/outline_{flight_id:04d}.prj",
+                        f"shape/{location.lower()}/{asset_prefix}/outline_{flight_id:04d}.shp",
+                        f"shape/{location.lower()}/{asset_prefix}/outline_{flight_id:04d}.shx",
+                        f"shape/{location.lower()}/{asset_prefix}/polygons_{variant}.prj",
+                        f"shape/{location.lower()}/{asset_prefix}/polygons_{variant}.shp",
+                        f"shape/{location.lower()}/{asset_prefix}/polygons_{variant}.shx",
+                    )
                 )
-            )
-            raw_rows.append(
-                (
-                    raw_id,
-                    f"raw/{camera}/{location.lower()}/{asset_prefix}/IMG_{flight_id:04d}_{capture_height}m_{overlap}ov.tif",
+                raw_rows.append(
+                    (
+                        raw_id,
+                        f"raw/{camera}/{location.lower()}/{asset_prefix}/IMG_{flight_id:04d}_{capture_height}m_{overlap}ov.tif",
+                    )
                 )
-            )
-            measurement_rows.append((measurement_id, thermal_id, plot_id, veg_id))
-            flight_rows.append(
-                (
-                    flight_id,
-                    flight_date,
-                    location,
-                    camera,
-                    project,
-                    output_id,
-                    geo_id,
-                    measurement_id,
-                    shape_id,
-                    raw_id,
+                measurement_rows.append((measurement_id, thermal_id, plot_id, veg_id))
+                flight_rows.append(
+                    (
+                        flight_id,
+                        flight_date,
+                        location,
+                        camera,
+                        project,
+                        output_id,
+                        geo_id,
+                        measurement_id,
+                        shape_id,
+                        raw_id,
+                    )
                 )
-            )
 
-        cursor.executemany(
-            """
-            INSERT INTO Outputs (
-                Output_id, Bundle, Clip_mosaics, Colormap_GLI, Colormap_veg,
-                fix_BL, fix_BR, fix_TL, Fix_TR, Plot_summary, Plot_data,
-                Plot_layout_diagram, Reference_clip_mosaics,
-                Reference_clip_mosaic_measurement_zone,
-                Reference_clip_mosaic_vegetation_cover, Report, Plot_layout
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            output_rows,
-        )
-        cursor.executemany(
-            """
-            INSERT INTO Geotiffs (
-                Geo_ID, Low_res_enhanced_orthomosaic_tfw,
-                ACRE_low_res_enhanced_orthomosaic_tif, Low_res_orthomosaic_tfw,
-                Low_res_orthomosaic_tif
-            ) VALUES (?, ?, ?, ?, ?)
-            """,
-            geotiff_rows,
-        )
-        cursor.executemany(
-            "INSERT INTO Thermal (T_ID, row, range, Clip) VALUES (?, ?, ?, ?)",
-            thermal_rows,
-        )
-        cursor.executemany(
-            "INSERT INTO RGB_plot_seperated (P_ID, row, range, Clip) VALUES (?, ?, ?, ?)",
-            rgb_rows,
-        )
-        cursor.executemany(
-            "INSERT INTO VegBW (V_ID, row, range, Clip) VALUES (?, ?, ?, ?)",
-            veg_rows,
-        )
-        cursor.executemany(
-            """
-            INSERT INTO shapefile (
-                Shape_id, Plot_grid, Outline_dbf, Outline_prj, Outline_shp,
-                Outline_shx, Polygons_prj, Polygons_shp, Polygons_shx
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            shapefile_rows,
-        )
-        cursor.executemany(
-            "INSERT INTO RawIMG (Raw_ID, IMG) VALUES (?, ?)",
-            raw_rows,
-        )
-        cursor.executemany(
-            "INSERT INTO Measurement_Diagrams (Measurement_ID, T_ID, P_ID, V_ID) VALUES (?, ?, ?, ?)",
-            measurement_rows,
-        )
-        cursor.executemany(
-            """
-            INSERT INTO Flights (
-                Flight_ID, Date, Location, Camera, Project, Output_Id,
-                Geo_ID, Measurement_ID, Shape_id, Raw_id
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            flight_rows,
-        )
+            cursor.executemany(
+                """
+                INSERT INTO Outputs (
+                    Output_id, Bundle, Clip_mosaics, Colormap_GLI, Colormap_veg,
+                    fix_BL, fix_BR, fix_TL, Fix_TR, Plot_summary, Plot_data,
+                    Plot_layout_diagram, Reference_clip_mosaics,
+                    Reference_clip_mosaic_measurement_zone,
+                    Reference_clip_mosaic_vegetation_cover, Report, Plot_layout
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                """,
+                output_rows,
+            )
+            cursor.executemany(
+                """
+                INSERT INTO Geotiffs (
+                    Geo_ID, Low_res_enhanced_orthomosaic_tfw,
+                    ACRE_low_res_enhanced_orthomosaic_tif, Low_res_orthomosaic_tfw,
+                    Low_res_orthomosaic_tif
+                ) VALUES (%s, %s, %s, %s, %s)
+                """,
+                geotiff_rows,
+            )
+            cursor.executemany(
+                "INSERT INTO Thermal (T_ID, row, range, Clip) VALUES (%s, %s, %s, %s)",
+                thermal_rows,
+            )
+            cursor.executemany(
+                "INSERT INTO RGB_plot_seperated (P_ID, row, range, Clip) VALUES (%s, %s, %s, %s)",
+                rgb_rows,
+            )
+            cursor.executemany(
+                "INSERT INTO VegBW (V_ID, row, range, Clip) VALUES (%s, %s, %s, %s)",
+                veg_rows,
+            )
+            cursor.executemany(
+                """
+                INSERT INTO shapefile (
+                    Shape_id, Plot_grid, Outline_dbf, Outline_prj, Outline_shp,
+                    Outline_shx, Polygons_prj, Polygons_shp, Polygons_shx
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+                """,
+                shapefile_rows,
+            )
+            cursor.executemany(
+                "INSERT INTO RawIMG (Raw_ID, IMG) VALUES (%s, %s)",
+                raw_rows,
+            )
+            cursor.executemany(
+                "INSERT INTO Measurement_Diagrams (Measurement_ID, T_ID, P_ID, V_ID) VALUES (%s, %s, %s, %s)",
+                measurement_rows,
+            )
+            cursor.executemany(
+                """
+                INSERT INTO Flights (
+                    Flight_ID, Date, Location, Camera, Project, Output_Id,
+                    Geo_ID, Measurement_ID, Shape_id, Raw_id
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                """,
+                flight_rows,
+            )
     return len(flight_rows)

@@ -6,14 +6,16 @@
     <title>Flight Manager</title>
     <style>
         :root {
-            --bg: #f3efe7;
-            --panel: #fffdf9;
-            --ink: #1f1914;
-            --muted: #6c6359;
-            --accent: #115e59;
-            --accent-soft: #d8eee8;
-            --border: #d8cfc4;
+            --bg: #f7f8f5;
+            --panel: #ffffff;
+            --ink: #1d2522;
+            --muted: #60706a;
+            --accent: #0f766e;
+            --accent-strong: #0b4f4a;
+            --accent-soft: #d9f0ec;
+            --border: #d8e0dc;
             --error: #a33232;
+            --surface: #eef3ef;
         }
 
         * {
@@ -22,11 +24,9 @@
 
         body {
             margin: 0;
-            background:
-                radial-gradient(circle at top right, #fff3d8 0, transparent 24%),
-                linear-gradient(180deg, #efe6da 0%, var(--bg) 100%);
+            background: var(--bg);
             color: var(--ink);
-            font-family: Georgia, "Times New Roman", serif;
+            font-family: Arial, Helvetica, sans-serif;
         }
 
         .page {
@@ -38,8 +38,8 @@
         .hero, .panel {
             background: var(--panel);
             border: 1px solid var(--border);
-            border-radius: 18px;
-            box-shadow: 0 12px 28px rgba(69, 53, 35, 0.07);
+            border-radius: 8px;
+            box-shadow: 0 12px 28px rgba(43, 63, 56, 0.06);
         }
 
         .hero {
@@ -87,7 +87,7 @@
 
         button {
             padding: 12px 14px;
-            border-radius: 999px;
+            border-radius: 8px;
             border: 0;
             background: var(--accent);
             color: white;
@@ -95,8 +95,12 @@
             cursor: pointer;
         }
 
+        button:hover {
+            background: var(--accent-strong);
+        }
+
         .secondary {
-            background: #f3ece2;
+            background: var(--surface);
             color: var(--ink);
             border: 1px solid var(--border);
         }
@@ -140,8 +144,8 @@
         .stat-card {
             padding: 14px;
             border: 1px solid var(--border);
-            border-radius: 14px;
-            background: #faf5ed;
+            border-radius: 8px;
+            background: var(--surface);
         }
 
         .stat-card strong {
@@ -161,11 +165,11 @@
         .pager a {
             display: inline-block;
             padding: 10px 14px;
-            border-radius: 999px;
+            border-radius: 8px;
             border: 1px solid var(--border);
             color: var(--ink);
             text-decoration: none;
-            background: #f3ece2;
+            background: var(--surface);
         }
 
         .notes {
@@ -178,6 +182,11 @@
             width: 100%;
             border-collapse: collapse;
             font-size: 0.95rem;
+        }
+
+        .table-wrap {
+            max-width: 100%;
+            overflow-x: auto;
         }
 
         th, td {
@@ -221,25 +230,25 @@
                         <input type="hidden" name="page_size" value="{{ page_size }}">
                         <input type="hidden" name="page" value="{{ current_page }}">
                         <label for="add_flight_id">Flight ID</label>
-                        <input id="add_flight_id" name="flight_id" value="{{ flight_form.flight_id }}">
+                        <input id="add_flight_id" name="flight_id" value="{{ flight_form.flight_id }}" type="number" min="1" required>
                         <label for="add_date">Date</label>
-                        <input id="add_date" name="date" value="{{ flight_form.date }}" placeholder="2025-06-15">
+                        <input id="add_date" name="date" value="{{ flight_form.date }}" type="date" required>
                         <label for="add_location">Location</label>
-                        <input id="add_location" name="location" value="{{ flight_form.location }}">
+                        <input id="add_location" name="location" value="{{ flight_form.location }}" required>
                         <label for="add_camera">Camera</label>
-                        <input id="add_camera" name="camera" value="{{ flight_form.camera }}">
+                        <input id="add_camera" name="camera" value="{{ flight_form.camera }}" required>
                         <label for="add_project">Project</label>
-                        <input id="add_project" name="project" value="{{ flight_form.project }}">
+                        <input id="add_project" name="project" value="{{ flight_form.project }}" required>
                         <label for="add_output_id">Output ID</label>
-                        <input id="add_output_id" name="output_id" value="{{ flight_form.output_id }}">
+                        <input id="add_output_id" name="output_id" value="{{ flight_form.output_id }}" type="number" min="1" required>
                         <label for="add_geo_id">Geo ID</label>
-                        <input id="add_geo_id" name="geo_id" value="{{ flight_form.geo_id }}">
+                        <input id="add_geo_id" name="geo_id" value="{{ flight_form.geo_id }}" type="number" min="1" required>
                         <label for="add_measurement_id">Measurement ID</label>
-                        <input id="add_measurement_id" name="measurement_id" value="{{ flight_form.measurement_id }}">
+                        <input id="add_measurement_id" name="measurement_id" value="{{ flight_form.measurement_id }}" type="number" min="1" required>
                         <label for="add_shape_id">Shape ID</label>
-                        <input id="add_shape_id" name="shape_id" value="{{ flight_form.shape_id }}">
+                        <input id="add_shape_id" name="shape_id" value="{{ flight_form.shape_id }}" type="number" min="1" required>
                         <label for="add_raw_id">Raw ID</label>
-                        <input id="add_raw_id" name="raw_id" value="{{ flight_form.raw_id }}">
+                        <input id="add_raw_id" name="raw_id" value="{{ flight_form.raw_id }}" type="number" min="1" required>
                         <div class="action-row">
                             <button type="submit" name="action" value="add_flight">Add flight</button>
                             <button type="submit" name="action" value="update_flight" class="secondary">Update flight</button>
@@ -249,7 +258,6 @@
 
                 <section class="panel">
                     <h2>Delete Flight</h2>
-                    <p class="hint">Backend hook: <code>_delete_flight_record()</code> in <code>polls/views.py</code>.</p>
                     <form method="post">
                         {% csrf_token %}
                         <input type="hidden" name="action" value="delete_flight">
@@ -258,7 +266,7 @@
                         <input type="hidden" name="page_size" value="{{ page_size }}">
                         <input type="hidden" name="page" value="{{ current_page }}">
                         <label for="delete_flight_id">Flight ID</label>
-                        <input id="delete_flight_id" name="delete_flight_id" value="{{ delete_flight_id }}">
+                        <input id="delete_flight_id" name="delete_flight_id" value="{{ delete_flight_id }}" type="number" min="1" required>
                         <button type="submit" class="secondary">Submit delete request</button>
                     </form>
                 </section>
@@ -317,28 +325,30 @@
                             {% endfor %}
                         </p>
                     {% endif %}
-                    <table>
-                        <thead>
-                            <tr>
-                                {% for column in table_columns %}
-                                    <th>{{ column }}</th>
-                                {% endfor %}
-                            </tr>
-                        </thead>
-                        <tbody>
-                            {% for row in table_rows %}
+                    <div class="table-wrap">
+                        <table>
+                            <thead>
                                 <tr>
-                                    {% for value in row %}
-                                        <td>{{ value }}</td>
+                                    {% for column in table_columns %}
+                                        <th>{{ column }}</th>
                                     {% endfor %}
                                 </tr>
-                            {% empty %}
-                                <tr>
-                                    <td colspan="{{ table_columns|length|default:1 }}">No rows matched the current search.</td>
-                                </tr>
-                            {% endfor %}
-                        </tbody>
-                    </table>
+                            </thead>
+                            <tbody>
+                                {% for row in table_rows %}
+                                    <tr>
+                                        {% for value in row %}
+                                            <td>{{ value }}</td>
+                                        {% endfor %}
+                                    </tr>
+                                {% empty %}
+                                    <tr>
+                                        <td colspan="{{ table_columns|length|default:1 }}">No rows matched the current search.</td>
+                                    </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
                     <div class="pager">
                         <div>Showing {{ table_stats.start_row }} to {{ table_stats.end_row }} of {{ table_stats.total_matches }}</div>
                         <div>
