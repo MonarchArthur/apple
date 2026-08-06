@@ -2,6 +2,8 @@
 
 This is a Django drone data management app. It uses generated demo data rather than real flight data, but it provides a working interface for browsing and maintaining flight records.
 
+![Drone Data Management App UI](Screenshot%202026-03-31%20171802.png)
+
 ## Highlights
 
 - Auto-generated demo dataset with 250 deterministic flight records.
